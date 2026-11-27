@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>全战战锤3 · 派系排名生成器 · 分类规则 v14</title>
+<title>全战战锤3 · 派系排名生成器 · 分类规则 v16</title>
 <style>
   :root {
     --bg: #f5f4f1;
@@ -106,7 +106,8 @@
     position: absolute; top: 0; right: 1px; border: none; background: rgba(255,255,255,.9);
     color: #b9b1a4; font-size: 13px; line-height: 1; padding: 0 3px; cursor: pointer; display: none;
   }
-  .pool-card:hover .del, .tile:hover .del { display: block; }
+  .pool-card:hover .del, .tile:hover .del, .unit-card:hover .del { display: block; }
+  .unit-card .del { top: 1px; right: 1px; color: #ddd; background: rgba(0,0,0,.6); }
   .del:hover { color: var(--accent); }
   .hint { font-size: 12px; color: var(--muted); line-height: 1.7; padding: 0 14px 14px; }
   .board { background: var(--dark); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); }
@@ -210,7 +211,8 @@
       <button id="btnSix">六档参考版</button>
       <button id="btnFive">五档从夯到拉</button>
       <button id="btnAddTier">＋ 添加新行</button>
-      <button id="btnImport">＋ 导入图片</button>
+      <button id="btnImport" title="可一次选择多张图片（Windows：Ctrl/Shift 多选；Mac：Command 多选）">＋ 批量导入旗帜</button>
+      <button id="btnImportUnit" title="可一次选择多张图片（Windows：Ctrl/Shift 多选；Mac：Command 多选）">＋ 批量导入兵种</button>
       <button id="btnReload">重载旗帜</button>
       <button id="btnClear">清空</button>
       <button id="btnSave">保存</button>
@@ -222,7 +224,7 @@
 
 <main>
   <div class="settings">
-    <div><input type="text" id="title" value="全战战锤3 · 派系锐评"><span class="ver">分类规则 v14</span></div>
+    <div><input type="text" id="title" value="全战战锤3 · 派系锐评"><span class="ver">分类规则 v16</span></div>
   </div>
 
   <div class="layout">
@@ -252,7 +254,7 @@
       <section class="pool" id="unitPanel">
         <div class="panel-head">兵种候选区 <small id="unitCount">勾选左侧派系查看</small></div>
         <div class="unit-grid" id="unitPool"></div>
-        <div class="hint">拖动兵种到上方档位排名；手机上也可先点兵种再点档位名。</div>
+        <div class="hint">拖动兵种到上方档位排名；手机上也可先点兵种再点档位名。导入的兵种图片固定显示在这里，不受派系勾选与筛选影响。</div>
       </section>
     </div>
   </div>
@@ -600,7 +602,12 @@ const UNIT_DATA = {"beastmen":[{"k":"wh_dlc03_bst_inf_ungor_spearmen_0","n":"Ung
     c.dataset.id = item.id; c.title = item.name + '（点击选中后排入档位）';
     if (item.img) { const im = document.createElement('img'); im.src = item.img; im.alt = item.name; c.appendChild(im); }
     const nm = document.createElement('span'); nm.className = 'unm'; nm.textContent = item.name; c.appendChild(nm);
-    c.onclick = () => { if (suppressClick) return; selected = selected === item.id ? null : item.id; render(); };
+    if (item.imported) {
+      const del = document.createElement('button'); del.className = 'del'; del.textContent = '×'; del.title = '移除这张导入图片';
+      del.onclick = e => { e.stopPropagation(); state.items = state.items.filter(x => x.id !== item.id); render(); };
+      c.appendChild(del);
+    }
+    c.onclick = e => { if (suppressClick || e.target.closest('.del')) return; selected = selected === item.id ? null : item.id; render(); };
     bindDrag(c, item);
     return c;
   }
@@ -663,6 +670,7 @@ const UNIT_DATA = {"beastmen":[{"k":"wh_dlc03_bst_inf_ungor_spearmen_0","n":"Ung
     const showKeys = checkedFactions.size ? checkedFactions : (activeFactionKey ? new Set([activeFactionKey]) : new Set());
     const matchedUnits = state.items.filter(x => {
       if (x.tier !== 'pool' || x.kind !== 'unit') return false;
+      if (x.imported) return true; // 自定义导入兵种始终显示，不依赖派系勾选
       if (x.origin) return showKeys.has(x.origin);
       // 旧存档无 origin：按种族反查当前派系
       for (const k of showKeys) { if (FACTION_RACE[k] === x.sub) return true; }
@@ -671,13 +679,14 @@ const UNIT_DATA = {"beastmen":[{"k":"wh_dlc03_bst_inf_ungor_spearmen_0","n":"Ung
     // 多派系复选时，同一张图片只显示一张卡（保留先加载的那个派系版本）
     const seenUnitImg = new Set();
     const allUnits = matchedUnits.filter(x => {
+      if (x.imported) return true; // 导入图片不参与按图去重
       if (!x.img) return true;
       if (seenUnitImg.has(x.img)) return false;
       seenUnitImg.add(x.img);
       return true;
     });
     // 始终按当前规则重新判定，避免旧存档里缓存的 cat 仍是旧分类
-    const units = activeFilter === 'all' ? allUnits : allUnits.filter(x => unitCategory(x.key || '', x.name, x.sub) === activeFilter);
+    const units = activeFilter === 'all' ? allUnits : allUnits.filter(x => x.imported || unitCategory(x.key || '', x.name, x.sub) === activeFilter);
     $('unitCount').textContent = allUnits.length ? (units.length + ' / ' + allUnits.length + ' 个兵种') : '勾选左侧派系查看';
     units.forEach(x => unitPool.appendChild(makeUnitCard(x)));
     if (!units.length) {
@@ -756,11 +765,13 @@ const UNIT_DATA = {"beastmen":[{"k":"wh_dlc03_bst_inf_ungor_spearmen_0","n":"Ung
       if (!raw) continue;
       const data = await normalizeImage(raw, IMPORT_MAX);
       if (!data) continue;
-      addItem(f.name.replace(/\.[^.]+$/, ''), data);
+      addItem(f.name.replace(/\.[^.]+$/, ''), data, 'pool', '', '', importTarget === 'unit' ? 'unit' : 'custom');
+      const added = state.items[state.items.length - 1];
+      added.imported = true;
       ok++;
     }
     if (ok) render();
-    toast(ok ? '已导入 ' + ok + ' 张图片到候选区' : '没有可用的图片');
+    toast(ok ? '已导入 ' + ok + ' 张图片到' + (importTarget === 'unit' ? '兵种候选区' : '旗帜候选区') : '没有可用的图片');
   }
 
   async function exportPNG() {
@@ -872,7 +883,9 @@ const UNIT_DATA = {"beastmen":[{"k":"wh_dlc03_bst_inf_ungor_spearmen_0","n":"Ung
   $('btnSave').onclick = save;
   $('btnRestore').onclick = restore;
   $('btnAddTier').onclick = addTier;
-  $('btnImport').onclick = () => $('importInput').click();
+  let importTarget = 'pool'; // 导入目标：pool 旗帜候选区 / unit 兵种候选区
+  $('btnImport').onclick = () => { importTarget = 'pool'; $('importInput').click(); };
+  $('btnImportUnit').onclick = () => { importTarget = 'unit'; $('importInput').click(); };
   $('importInput').onchange = e => {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
